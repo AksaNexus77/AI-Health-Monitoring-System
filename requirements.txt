@@ -13,3 +13,7 @@ smbus2==0.4.3; platform_machine=="armv7l"
 spidev==3.6; platform_machine=="armv7l"
 gunicorn==22.0.0
 eventlet==0.36.1
+
+# Streamlit dashboard (optional, `streamlit run app_streamlit.py`)
+streamlit>=1.36
+pandas>=2.0

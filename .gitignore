@@ -29,3 +29,7 @@ backend/logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Streamlit runtime logs
+streamlit.log
+streamlit.err
