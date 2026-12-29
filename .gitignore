@@ -1,4 +1,4 @@
-# Environment
+Environment
 .env
 *.env
 
@@ -8,11 +8,15 @@ __pycache__/
 *.pyo
 venv/
 .venv/
+.venv313/
 *.egg-info/
 dist/
 build/
 
 # Data & Models (exclude large files from repo)
+data/
+models/
+logs/
 backend/data/
 backend/models/
 backend/logs/
