@@ -8,25 +8,23 @@ All time columns are timezone-aware UTC where supported by the dialect.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     Float,
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
-
-from .config import get_config
 
 
 class UTCDateTime(TypeDecorator):
@@ -35,14 +33,14 @@ class UTCDateTime(TypeDecorator):
     impl = DateTime
     cache_ok = True
 
-    def process_bind_param(self, value: Optional[datetime], dialect) -> Optional[datetime]:
+    def process_bind_param(self, value: datetime | None, dialect) -> datetime | None:
         if value is None:
             return None
         if value.tzinfo is not None:
             value = value.astimezone().replace(tzinfo=None)
         return value
 
-    def process_result_value(self, value: Optional[datetime], dialect) -> Optional[datetime]:
+    def process_result_value(self, value: datetime | None, dialect) -> datetime | None:
         return value
 
 
@@ -56,9 +54,8 @@ class Base(DeclarativeBase):
 
 def utcnow() -> datetime:
     """Naive UTC timestamp (stored without tz for cross-dialect portability)."""
-    from datetime import timezone
 
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -78,9 +75,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_superuser: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
-    last_login_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
-    assignments: Mapped[list["PatientAssignment"]] = relationship(
+    assignments: Mapped[list[PatientAssignment]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -94,21 +91,21 @@ class Patient(Base):
     # Human-readable identifier used in API payloads, e.g. "P-001".
     patient_code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
-    age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    gender: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    mrn: Mapped[Optional[str]] = mapped_column(String(100), unique=True, nullable=True)
-    diagnosis: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    physician: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
-    ward: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    admitted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    age: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    gender: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    mrn: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
+    diagnosis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    physician: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    ward: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    admitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
     )
 
-    sessions: Mapped[list["MonitoringSession"]] = relationship(back_populates="patient")
-    readings: Mapped[list["VitalsReading"]] = relationship(back_populates="patient")
+    sessions: Mapped[list[MonitoringSession]] = relationship(back_populates="patient")
+    readings: Mapped[list[VitalsReading]] = relationship(back_populates="patient")
 
 
 class PatientAssignment(Base):
@@ -145,15 +142,15 @@ class MonitoringSession(Base):
     patient_id: Mapped[str] = mapped_column(
         ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    started_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    started_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
-    ended_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")  # active/stopped
     sampling_interval_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=2.0)
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     patient: Mapped[Patient] = relationship(back_populates="sessions")
-    readings: Mapped[list["VitalsReading"]] = relationship(back_populates="session")
+    readings: Mapped[list[VitalsReading]] = relationship(back_populates="session")
 
     __table_args__ = (UniqueConstraint("id", name="uq_session_id"),)
 
@@ -167,7 +164,7 @@ class VitalsReading(Base):
     patient_id: Mapped[str] = mapped_column(
         ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    session_id: Mapped[Optional[str]] = mapped_column(
+    session_id: Mapped[str | None] = mapped_column(
         ForeignKey("monitoring_sessions.id", ondelete="SET NULL"), nullable=True, index=True
     )
     # Sensor source that produced the sample.
@@ -189,23 +186,23 @@ class VitalsReading(Base):
     hr_zone: Mapped[int] = mapped_column(Integer, nullable=False)
 
     # Raw extras not part of the 12-feature schema.
-    ecg_samples: Mapped[Optional[list[float]]] = mapped_column(JSON, nullable=True)
-    device_status: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    ecg_samples: Mapped[list[float] | None] = mapped_column(JSON, nullable=True)
+    device_status: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     # ML / alert outcome.
     risk_level: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
     risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    explanations: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(JSON, nullable=True)
-    model_version: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    explanations: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    model_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     # Sensor signal quality (0..1) per sensor.
-    quality: Mapped[Optional[dict[str, float]]] = mapped_column(JSON, nullable=True)
+    quality: Mapped[dict[str, float] | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     patient: Mapped[Patient] = relationship(back_populates="readings")
-    session: Mapped[Optional[MonitoringSession]] = relationship(back_populates="readings")
+    session: Mapped[MonitoringSession | None] = relationship(back_populates="readings")
 
     __table_args__ = ()
 
@@ -226,9 +223,9 @@ class AlertRule(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Which patient / all patients.
-    scope_patient_id: Mapped[Optional[str]] = mapped_column(
+    scope_patient_id: Mapped[str | None] = mapped_column(
         ForeignKey("patients.id", ondelete="CASCADE"), nullable=True, index=True
     )
     # Vital path, e.g. "heart_rate" or "blood_pressure.systolic".
@@ -241,7 +238,7 @@ class AlertRule(Base):
     # List of channels: websocket/email/webhook/mqtt
     channels: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # Escalation: escalate severity to "critical" after N minutes if unacknowledged.
-    escalate_after_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    escalate_after_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
@@ -257,22 +254,22 @@ class Alert(Base):
     patient_id: Mapped[str] = mapped_column(
         ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    rule_id: Mapped[Optional[str]] = mapped_column(
+    rule_id: Mapped[str | None] = mapped_column(
         ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True, index=True
     )
     severity: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     metric: Mapped[str] = mapped_column(String(100), nullable=False)
-    value: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    threshold: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     fired_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
-    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
-    acknowledged_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
-    escalated_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
-    escalated_from: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    resolved_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    escalated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    escalated_from: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     # Extra context (value history, links).
     metadata_: Mapped[dict] = mapped_column("metadata", JSON, nullable=False, default=dict)
 
@@ -289,14 +286,14 @@ class SilenceWindow(Base):
     __tablename__ = "silence_windows"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    patient_id: Mapped[Optional[str]] = mapped_column(
+    patient_id: Mapped[str | None] = mapped_column(
         ForeignKey("patients.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    rule_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    rule_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     starts_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     ends_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     reason: Mapped[str] = mapped_column(String(255), nullable=False, default="")
-    created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     __table_args__ = (
@@ -316,16 +313,16 @@ class AuditLog(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
-    actor_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
-    actor_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     action: Mapped[str] = mapped_column(String(100), nullable=False, index=True)  # patient.create etc.
     resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    resource_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
-    patient_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    resource_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    patient_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     outcome: Mapped[str] = mapped_column(String(20), nullable=False, default="success")  # success/failure
-    detail: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    ip_address: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
-    user_agent: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class ModelVersion(Base):
@@ -344,10 +341,10 @@ class ModelVersion(Base):
     # Feature schema (list of names / order / types).
     feature_schema: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     classes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    artifact_uri: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    artifact_uri: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Drift baseline (mean/std per feature) computed at train time.
-    drift_baseline: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    drift_baseline: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
     __table_args__ = (Index("ix_model_active", "is_active"),)
@@ -361,8 +358,8 @@ class CloudSyncStatus(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
     connected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     queued: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    last_sync_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
     )

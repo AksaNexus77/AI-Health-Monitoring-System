@@ -7,9 +7,10 @@ whenever ``DATABASE_URL`` points at a ``postgresql://`` URL.
 
 from __future__ import annotations
 
+import contextlib
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator, Optional
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
@@ -18,8 +19,8 @@ from sqlalchemy.pool import StaticPool
 from .config import DatabaseConfig, get_config
 
 _lock = threading.Lock()
-_engine: Optional[Engine] = None
-_session_factory: Optional[sessionmaker] = None
+_engine: Engine | None = None
+_session_factory: sessionmaker | None = None
 
 
 def _apply_sqlite_pragmas(engine: Engine) -> None:
@@ -37,7 +38,7 @@ def _apply_sqlite_pragmas(engine: Engine) -> None:
             pass
 
 
-def init_engine(config: Optional[DatabaseConfig] = None) -> Engine:
+def init_engine(config: DatabaseConfig | None = None) -> Engine:
     """Create (once) and return the SQLAlchemy engine."""
     global _engine, _session_factory
     with _lock:
@@ -83,16 +84,42 @@ def get_engine() -> Engine:
     return _engine
 
 
+_thread_local = threading.local()
+
+
+_thread_local = threading.local()
+
+
+def bind_request_session(session: Session) -> None:
+    _thread_local.session = session
+
+
+def pop_request_session() -> None:
+    session = getattr(_thread_local, "session", None)
+    _thread_local.session = None
+    if session is not None:
+        with contextlib.suppress(Exception):
+            session.close()
+
+
+def get_session() -> Session:
+    """Return the request-scoped session if present, else a new one.
+
+    In a request, ``security.init_app``/``session_scope`` binds a single session
+    so a request uses one session (avoiding cross-session identity-map issues).
+    Outside a request a fresh session is returned (caller owns closing).
+    """
+    scoped = getattr(_thread_local, "session", None)
+    if scoped is not None:
+        return scoped
+    return get_session_factory()()
+
+
 def get_session_factory() -> sessionmaker:
     if _session_factory is None:
         init_engine()
     assert _session_factory is not None
     return _session_factory
-
-
-def get_session() -> Session:
-    """Return a new ORM session (caller owns closing/committing)."""
-    return get_session_factory()
 
 
 @contextmanager

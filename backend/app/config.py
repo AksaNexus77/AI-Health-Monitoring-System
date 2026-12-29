@@ -10,32 +10,31 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _bool(value: Optional[str], default: bool = False) -> bool:
+def _bool(value: str | None, default: bool = False) -> bool:
     if value is None:
         return default
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _int(value: Optional[str], default: int) -> int:
+def _int(value: str | None, default: int) -> int:
     try:
         return int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return default
 
 
-def _float(value: Optional[str], default: float) -> float:
+def _float(value: str | None, default: float) -> float:
     try:
         return float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return default
 
 
-def _url(value: Optional[str], default: str) -> str:
+def _url(value: str | None, default: str) -> str:
     return value.strip() if value and value.strip() else default
 
 
@@ -54,7 +53,7 @@ class DatabaseConfig:
     sqlite_fallback: bool = True
 
     @classmethod
-    def from_env(cls) -> "DatabaseConfig":
+    def from_env(cls) -> DatabaseConfig:
         url = _url(
             os.environ.get("DATABASE_URL"),
             "sqlite:///./data/ai_hms.db",
@@ -97,7 +96,7 @@ class RedisConfig:
     key_prefix: str = "ai-hms"
 
     @classmethod
-    def from_env(cls) -> "RedisConfig":
+    def from_env(cls) -> RedisConfig:
         return cls(
             url=_url(os.environ.get("REDIS_URL"), "redis://localhost:6379/0"),
             ttl_seconds=_int(os.environ.get("REDIS_TTL_SECONDS"), 300),
@@ -116,7 +115,7 @@ class AuthConfig:
     password_hash_rounds: int = 12
 
     @classmethod
-    def from_env(cls) -> "AuthConfig":
+    def from_env(cls) -> AuthConfig:
         secret = os.environ.get("JWT_SECRET_KEY", "")
         if not secret:
             # Development-only fallback; production must set JWT_SECRET_KEY.
@@ -141,7 +140,7 @@ class SensorConfig:
     outlier_std_mult: float = 4.0
 
     @classmethod
-    def from_env(cls) -> "SensorConfig":
+    def from_env(cls) -> SensorConfig:
         return cls(
             hardware_mode=os.environ.get("HARDWARE_MODE", "simulation").lower(),
             sampling_interval_seconds=_float(
@@ -165,7 +164,7 @@ class AlertConfig:
     ack_required_after_minutes: int = 60
 
     @classmethod
-    def from_env(cls) -> "AlertConfig":
+    def from_env(cls) -> AlertConfig:
         return cls(
             default_cooldown_seconds=_int(
                 os.environ.get("ALERT_DEFAULT_COOLDOWN_SECONDS"), 60
@@ -190,13 +189,13 @@ class CloudConfig:
     mqtt_topic_prefix: str = "ai-hms/vitals"
     mqtt_qos: int = 1
     mqtt_tls: bool = False
-    mqtt_username: Optional[str] = None
-    mqtt_password: Optional[str] = None
-    webhook_url: Optional[str] = None
-    aws_iot_endpoint: Optional[str] = None
+    mqtt_username: str | None = None
+    mqtt_password: str | None = None
+    webhook_url: str | None = None
+    aws_iot_endpoint: str | None = None
 
     @classmethod
-    def from_env(cls) -> "CloudConfig":
+    def from_env(cls) -> CloudConfig:
         return cls(
             enabled=_bool(os.environ.get("CLOUD_ENABLED"), False),
             mqtt_broker=os.environ.get("MQTT_BROKER", "localhost"),
@@ -227,7 +226,7 @@ class Config:
     log_level: str = field(default_factory=lambda: os.environ.get("LOG_LEVEL", "INFO"))
 
     @classmethod
-    def from_env(cls) -> "Config":
+    def from_env(cls) -> Config:
         return cls()
 
 
