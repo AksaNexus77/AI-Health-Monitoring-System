@@ -1,0 +1,38 @@
+version: "3.9"
+
+services:
+  ai-hms:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-hms
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      - HARDWARE_MODE=simulation
+      - PATIENT_ID=P-001
+      - SAMPLING_INTERVAL=2.0
+      - CLOUD_ENABLED=false
+      # Uncomment for cloud:
+      # - CLOUD_ENABLED=true
+      # - MQTT_BROKER=your-iot-endpoint.amazonaws.com
+      # Uncomment for email alerts:
+      # - ALERT_EMAIL_ENABLED=true
+      # - SMTP_USER=your@gmail.com
+      # - SMTP_PASS=your-app-password
+      # - ALERT_RECIPIENT=doctor@hospital.com
+    volumes:
+      - ai_hms_data:/app/data
+      - ai_hms_models:/app/models
+      - ai_hms_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  ai_hms_data:
+  ai_hms_models:
+  ai_hms_logs:
