@@ -1,277 +1,245 @@
 # AI-HMS · AI Health Monitoring System
 
-> Real-time patient vital signs monitoring with edge AI, IoT cloud integration, and a live web dashboard.
+> Real-time multi-patient vital signs monitoring with edge AI, IoT cloud sync,
+> an authenticated web dashboard, and a production-ready server architecture.
+
+**Current version:** 2.0.0 (backend refactor + Postgres/Redis/MQTT + JWT/RBAC +
+versioned model registry). Legacy single-patient code remains importable via the
+root modules for the Raspberry Pi edge path.
 
 ---
 
-## System Architecture
+## Why this exists
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    RASPBERRY PI (Edge Device)                   │
-│                                                                 │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐  │
-│  │   MAX30100   │  │    AD8232    │  │       DS18B20        │  │
-│  │  HR + SpO₂  │  │  ECG Signal  │  │    Temperature       │  │
-│  │  I²C 0x57   │  │  SPI/MCP3008 │  │      1-Wire          │  │
-│  └──────┬───────┘  └──────┬───────┘  └──────────┬───────────┘  │
-│         └────────────────┬┘                     │              │
-│                   ┌──────▼──────────────────────▼──────────┐   │
-│                   │         sensor_manager.py               │   │
-│                   │    (reads, validates, normalises)       │   │
-│                   └──────────────┬──────────────────────────┘   │
-│                                  │                              │
-│                   ┌──────────────▼──────────────────────────┐   │
-│                   │          ml_model.py (XGBoost)          │   │
-│                   │   Feature Eng → Risk Classification     │   │
-│                   │   Normal / Warning / Critical            │   │
-│                   └──────────────┬──────────────────────────┘   │
-│                                  │                              │
-│                   ┌──────────────▼──────────────────────────┐   │
-│                   │           app.py (Flask + SocketIO)     │   │
-│                   │   REST API + WebSocket + Alert Engine   │   │
-│                   └────────┬──────────────┬─────────────────┘   │
-│                            │              │                     │
-│               ┌────────────▼─┐       ┌───▼──────────────────┐  │
-│               │  SQLite DB   │       │   MQTT Cloud Sync    │  │
-│               │  data_logger │       │   (AWS IoT / MQTT)   │  │
-│               └──────────────┘       └──────────────────────┘  │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │ Wi-Fi / LAN
-          ┌────────────────▼──────────────────────┐
-          │        Web Dashboard (Browser)         │
-          │  HTML + CSS + JS + Chart.js            │
-          │  Live vitals · ECG · Trends · Alerts   │
-          └───────────────────────────────────────┘
-```
+AI-HMS continuously collects vital signs (heart rate, SpO₂, temperature, ECG,
+respiration, blood pressure), runs a risk-classification model, raises alerts,
+and streams everything to a live dashboard — with audit, RBAC, alerting rules,
+and resilient cloud sync.
 
 ---
 
-## Tech Stack
+## Architecture at a glance
 
-| Layer           | Technology                          |
-|-----------------|-------------------------------------|
-| Hardware        | Raspberry Pi 4B                     |
-| HR / SpO₂       | MAX30100 (I²C)                      |
-| ECG             | AD8232 → MCP3008 ADC (SPI)          |
-| Temperature     | DS18B20 (1-Wire)                    |
-| Language        | Python 3.11+                        |
-| Web Framework   | Flask + Flask-SocketIO              |
-| AI / ML         | XGBoost classifier                  |
-| Data Storage    | SQLite (local edge storage)         |
-| Cloud           | MQTT / AWS IoT (configurable)       |
-| Frontend        | HTML5 + CSS3 + Vanilla JS + Chart.js|
-| Communication   | Wi-Fi (WebSocket + REST)            |
+```
+   Raspberry Pi (optional edge)                Server (Docker)
+   ─────────────────────────                   ─────────────────────────────
+   sensors → filtering → MQTT ──┐         ┌──► nginx (TLS/routing) ──► frontend SPA
+                               │         │              │
+                               │         │        ┌─────┴──────┐
+                               │         │        │ backend   │  (stateless, /api/v1)
+                               │         │        │ REST+WS   │
+                               │         │        └──┬─────┬───┘
+                               │         │        │     │
+                               │      Redis (cache/queue)  Postgres (data)
+                               │         │
+                               └─────────┴──► Mosquitto (MQTT broker) ──► AWS IoT / webhook
+```
+
+- **Backend**: Flask + Flask-SocketIO, SQLAlchemy + Alembic, JWT auth + RBAC,
+  versioned model registry (XGBoost / rule-based), DB-driven alert engine with
+  cooldown/escalation/silences, cloud sync (MQTT + Redis offline queue + adapters).
+- **Postgres**: system of record (patients, sessions, vitals, alerts, rules,
+  audit, model registry). **SQLite** fallback via `DATABASE_URL`.
+- **Redis**: cache, pub/sub (realtime fan-out), cloud offline queue.
+- **Mosquitto**: MQTT broker for edge/cloud.
+- **Frontend**: vanilla-JS SPA (`frontend/`) — login, patient selector, vitals
+  cards, real-time ECG with lead-off, trends + range picker, alerts (ack/silence),
+  SHAP panel, sensor quality, CSV export, WS reconnect with backoff.
+  *Trade-off note:* vanilla JS (no build step) keeps the Pi/static story simple
+  and avoids a Node toolchain; component ergonomics are handled by a small module
+  pattern. A Vite+React build would be more ergonomic at the cost of a build
+  pipeline and heavier static output.
+
+For the full diagram and component details see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ---
 
-## Project Structure
+## Project structure
 
 ```
-AI-HMS/
+ai-hms/
 ├── backend/
-│   ├── app.py              # Flask server, WebSocket, REST API
-│   ├── sensor_manager.py   # MAX30100 / AD8232 / DS18B20 drivers
-│   ├── ml_model.py         # XGBoost risk classification
-│   ├── alert_manager.py    # Alert rules, email notifications
-│   ├── data_logger.py      # SQLite persistence
-│   ├── cloud_sync.py       # MQTT IoT cloud push
-│   ├── train_model.py      # Standalone model training script
-│   ├── setup_hardware.py   # Raspberry Pi hardware setup
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── index.html          # Dashboard SPA
-│   ├── style.css           # Dark medical UI theme
-│   └── app.js              # WebSocket client, charts, ECG
+│   ├── app/            # config, db, models, auth, rbac, security, audit,
+│   │                  # creator (app factory), openapi, logging/metrics/health
+│   ├── routes/         # v1 blueprints: auth, patients, sessions, vitals,
+│   │                  # alerts (+rules/silence), export, model, cloud, audit
+│   ├── sensors/        # BaseSensor + MAX30100/102, AD8232, DS18B20, Simulation
+│   ├── ml/             # features, model, registry, explain (SHAP), drift
+│   ├── alerts/         # engine, channels, escalation, silence
+│   ├── cloud/          # MQTT publisher + Redis queue + AWS IoT/webhook adapters
+│   ├── alembic/        # migrations (0001_initial)
+│   └── ...
+├── frontend/           # SPA: index.html, styles.css, src/*.js
+├── tests/              # pytest suite (API, sensors, ML, alerts, cloud, coverage)
+├── scripts/seed.py     # demo data
+├── train_model.py      # training (synthetic/CSV/DB) + registration
+├── alembic.ini, wsgi.py, Dockerfile, docker-compose.yml, Makefile
+├── docs/               # ARCHITECTURE, API, DEPLOYMENT, SECURITY, ML_PIPELINE,
+│                       # HARDWARE, MIGRATION_SQLITE_TO_POSTGRES, TEST_PLAN
+├── .github/workflows/ci.yml
+├── .env.example
+├── requirements.txt
 └── README.md
 ```
 
+Legacy root modules (`app.py`, `sensor_manager.py`, `ml_model.py`,
+`alert_manager.py`, `train_model.py` older logic) remain runnable for the original
+single-patient edge flow; the new code lives under `backend/`.
+
 ---
 
-## Quick Start
-
-### 1. Clone & Install
+## Quick start (Docker — simulation mode, zero hardware)
 
 ```bash
-git clone https://github.com/yourorg/ai-hms.git
-cd ai-hms/backend
-
-# Create virtual environment (optional but recommended)
-python3 -m venv venv && source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-```
-
-### 2. Configure
-
-```bash
+git clone <repo> && cd ai-hms
 cp .env.example .env
-# Edit .env — set HARDWARE_MODE=simulation for development
+# generate a real secret and set it in .env:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+docker compose up --build -d
+docker compose ps
 ```
 
-### 3. (Raspberry Pi only) Set up hardware
+- API: http://localhost:8000 (health `/health`, readiness `/ready`, metrics `/metrics`)
+- Docs: http://localhost:8000/api/docs
+- UI: http://localhost:8080 (nginx → frontend SPA; nginx on :80 too)
+- Seed demo data (after migrations):
+  ```bash
+  docker compose exec backend python -m scripts.seed
+  ```
+  Log in as `admin@ai-hms.local` / `adminpass123` (change immediately in prod).
+
+## Quick start (local, without Docker)
 
 ```bash
-sudo python3 setup_hardware.py --install-deps
-# Reboot after first run for 1-Wire to activate
-sudo reboot
+python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+
+# migrate (SQLite default)
+alembic -c alembic.ini upgrade head
+python -m scripts.seed
+
+# run API + serve the SPA from the app
+python -m gunicorn -k gthread -w 1 -b 0.0.0.0:8000 wsgi:app
+# or dev: uvicorn wsgi:app --reload (if uvicorn installed)
 ```
 
-### 4. Train / pre-load AI model
+Raspberry Pi edge (legacy): set `HARDWARE_MODE=hardware`, a local SQLite
+`DATABASE_URL`, and optionally `CLOUD_ENABLED=true` to publish over MQTT. See
+[`docs/HARDWARE.md`](docs/HARDWARE.md) and [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+---
+
+## Authentication & roles
+
+- Login: `POST /api/v1/auth/login` → `{access_token, refresh_token, ...}`.
+- Send `Authorization: Bearer <access_token>` on authenticated requests.
+- Roles: `admin`, `doctor`, `nurse`, `viewer` (permission matrix in
+  `backend/app/auth.py`).
+- Per-patient scoping: non-admins need a `patient_assignment` for writes; care
+  team roles have read access under the current model. All writes are audited.
+- Refresh: `POST /api/v1/auth/refresh`; logout: `POST /api/v1/auth/logout`.
+
+See [`docs/SECURITY.md`](docs/SECURITY.md).
+
+---
+
+## API v1 (high level)
+
+Full reference: [`docs/API.md`](docs/API.md).
+
+- Versioned: `/api/v1/...`. Legacy `/api/...` aliases still work (deprecated,
+  return `Deprecation`/`Sunset` headers).
+- List endpoints paginate (`limit`, `offset`) and include `count`/`total`.
+- Errors: `{ "error": { "code", "message", "details" } }`.
+- Validation via marshmallow/flask-smorest; OpenAPI/Swagger at `/api/docs`.
+
+Key resources: patients, vitals (latest/history/stats/record), alerts
+(list/ack/dismiss/evaluate), alert rules, silences, model info, cloud status,
+audit, CSV export.
+
+---
+
+## ML
+
+- **12 features**, **3 classes** (normal/warning/critical) — see
+  [`docs/ML_PIPELINE.md`](docs/ML_PIPELINE.md) and `backend/ml/features.py`.
+- Versioned registry (`model_versions`); `/api/v1/model/info` returns
+  version/metrics/train-date/feature-schema.
+- Training: `python train_model.py --eval` (synthetic), `--data file.csv`, or
+  `--retrain-from-db`.
+- SHAP top-3 explanations + confidence in inference payloads; feature-drift
+  checks (z-score/PSI).
+- Fallback to a rule-based model when no artifact is available.
+
+---
+
+## Alerting
+
+- DB-driven rules (`metric`, `operator`, `threshold`, `severity`,
+  `cooldown_seconds`, `channels`, optional `escalate_after_minutes`).
+- Dedup/cooldown, escalation Warning→Critical after N minutes (with audit),
+  acknowledge workflow (audit), and silence windows for maintenance.
+- Channels: WebSocket, email, webhook, MQTT (`backend/alerts/channels.py`).
+
+---
+
+## Cloud sync
+
+- Resilient MQTT (QoS 1, optional TLS), per-patient topics, offline queue in
+  Redis, replay on reconnect.
+- Optional AWS IoT Core and generic HTTP webhook adapters.
+- Status: `GET /api/v1/cloud/status`.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+---
+
+## Testing & quality
 
 ```bash
-# Generate synthetic training data and train
-python3 train_model.py --n-samples 10000 --eval
-
-# Or train on your own labelled CSV
-python3 train_model.py --data your_data.csv --eval
+make test     # pytest (73 tests, ~80% coverage on backend core)
+make lint     # ruff + mypy
 ```
 
-### 5. Run the server
-
-```bash
-# Development
-python3 app.py
-
-# Production (Gunicorn + eventlet)
-gunicorn --worker-class eventlet -w 1 -b 0.0.0.0:5000 app:app
-```
-
-### 6. Open the dashboard
-
-```
-http://localhost:5000          # development machine
-http://<pi-ip-address>:5000   # from any device on the same network
-```
+- Sensors mocked hardware (MAX30100/102, AD8232, DS18B20) + simulation.
+- ML pipeline, alert rules (cooldown/escalation/silence/channels), API
+  integration (auth/RBAC/CRUD/audit), cloud publish/queue/adapters.
+- CI (`.github/workflows/ci.yml`): ruff, mypy, pytest, Docker build, Alembic check.
+See [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md).
 
 ---
 
-## REST API Reference
+## Configuration
 
-| Endpoint                          | Method | Description                     |
-|-----------------------------------|--------|---------------------------------|
-| `/api/health`                     | GET    | Server health check             |
-| `/api/monitoring/start`           | POST   | Start monitoring loop           |
-| `/api/monitoring/stop`            | POST   | Stop monitoring loop            |
-| `/api/monitoring/status`          | GET    | Monitoring state                |
-| `/api/vitals/latest`              | GET    | Latest vitals reading           |
-| `/api/vitals/history?hours=1`     | GET    | Historical readings             |
-| `/api/vitals/stats?hours=1`       | GET    | Aggregated statistics           |
-| `/api/alerts`                     | GET    | Recent alerts                   |
-| `/api/alerts/<id>/acknowledge`    | POST   | Acknowledge an alert            |
-| `/api/patient`                    | GET    | Patient information             |
-| `/api/patient`                    | PUT    | Update patient information      |
-| `/api/sensors/status`             | GET    | Sensor connection status        |
-| `/api/model/info`                 | GET    | AI model details                |
-| `/api/export/csv?hours=24`        | GET    | Download CSV export             |
+See [`.env.example`](.env.example) for the full documented list (database,
+Redis, JWT, sensors, alerts, channels, MQTT/AWS). Key variables:
+`DATABASE_URL` (SQLite vs Postgres), `REDIS_URL`, `JWT_SECRET_KEY`
+(required in prod), `HARDWARE_MODE`, `SAMPLING_INTERVAL`, `CLOUD_ENABLED`,
+`MQTT_*`, `ALERT_*`, `CORS_ORIGINS`, `RATELIMIT_DEFAULT`.
 
 ---
 
-## WebSocket Events
+## Deployment
 
-| Event (server→client) | Payload                        |
-|-----------------------|--------------------------------|
-| `connected`           | `{ message, patient_id }`      |
-| `vitals_update`       | Full vitals + AI analysis JSON |
-| `alert`               | Alert object                   |
-| `history_data`        | `{ records: [...] }`           |
+- **Docker Compose**: `postgres`, `redis`, `mosquitto`, `backend`,
+  `frontend` (nginx serves the SPA), `nginx` (proxy/TLS).
+- **Bare metal**: gunicorn + Postgres/Redis/Mosquitto services; nginx for TLS/static.
+- **Pi edge**: lightweight sensor process with local SQLite + optional MQTT; the
+  Pi does not run Postgres/Redis/MQTT-broker (server runs those in Docker).
 
-| Event (client→server) | Payload                           |
-|-----------------------|-----------------------------------|
-| `request_history`     | `{ hours: 1, limit: 60 }`         |
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+**SQLite → Postgres migration guide:** [`docs/MIGRATION_SQLITE_TO_POSTGRES.md`](docs/MIGRATION_SQLITE_TO_POSTGRES.md).
 
 ---
 
-## AI Model
+## Use cases
 
-### Features (12 total)
-
-| Feature               | Source            |
-|-----------------------|-------------------|
-| heart_rate            | MAX30100          |
-| spo2                  | MAX30100          |
-| temperature           | DS18B20           |
-| hrv (RMSSD)           | AD8232 derived    |
-| respiration_rate      | HRV derived       |
-| systolic_bp           | Windkessel model  |
-| diastolic_bp          | Windkessel model  |
-| pulse_pressure        | Engineered        |
-| mean_arterial_pressure| Engineered        |
-| spo2_deficit          | Engineered        |
-| temp_deviation        | Engineered        |
-| hr_zone               | Engineered        |
-
-### Risk Classes
-
-| Class    | Meaning                                              |
-|----------|------------------------------------------------------|
-| Normal   | All vitals within acceptable clinical ranges         |
-| Warning  | One or more vitals outside normal, requires watching |
-| Critical | Immediate medical intervention recommended           |
-
-### Clinical Alert Thresholds
-
-| Vital       | Warning Range    | Critical Range        |
-|-------------|------------------|-----------------------|
-| Heart Rate  | <60 or >100 bpm  | <40 or >150 bpm       |
-| SpO₂        | <95%             | <88%                  |
-| Temperature | >37.5°C          | >39.5°C or <35.0°C    |
-| Systolic BP | >140 or <90 mmHg | >180 or <70 mmHg      |
-| Respiration | >20 or <12 /min  | >30 or <8 /min        |
-
----
-
-## Wiring Diagram (Raspberry Pi 4B)
-
-```
-Raspberry Pi GPIO Pinout
-────────────────────────────────────────────────────
- Pin 1  (3.3V)  → MAX30100 VCC, MCP3008 VDD/VREF, DS18B20 VCC
- Pin 3  (GPIO2) → MAX30100 SDA
- Pin 5  (GPIO3) → MAX30100 SCL
- Pin 6  (GND)   → All GND
- Pin 7  (GPIO4) → DS18B20 DQ (+ 4.7kΩ pull-up to 3.3V)
- Pin 19 (MOSI)  → MCP3008 DIN
- Pin 21 (MISO)  → MCP3008 DOUT
- Pin 23 (SCLK)  → MCP3008 CLK
- Pin 24 (CE0)   → MCP3008 CS/SHDN
- MCP3008 CH0    → AD8232 OUTPUT
- Pin 11 (GPIO17)→ AD8232 SDN
-```
-
----
-
-## Environment Variables
-
-| Variable              | Default         | Description                       |
-|-----------------------|-----------------|-----------------------------------|
-| `HARDWARE_MODE`       | `simulation`    | `hardware` or `simulation`        |
-| `PATIENT_ID`          | `P-001`         | Patient identifier                |
-| `SAMPLING_INTERVAL`   | `2.0`           | Seconds between readings          |
-| `CLOUD_ENABLED`       | `false`         | Enable MQTT cloud push            |
-| `MQTT_BROKER`         | -               | MQTT broker hostname              |
-| `MQTT_PORT`           | `8883`          | MQTT broker port (TLS)            |
-| `MQTT_TOPIC`          | `ai-hms/vitals` | MQTT topic to publish             |
-| `ALERT_EMAIL_ENABLED` | `false`         | Enable email alerts for critical  |
-| `SMTP_HOST`           | `smtp.gmail.com`| SMTP server                       |
-| `SMTP_USER`           | -               | SMTP username                     |
-| `SMTP_PASS`           | -               | SMTP app password                 |
-| `ALERT_RECIPIENT`     | -               | Doctor email address              |
-
----
-
-## Use Cases
-
-- **Remote Patient Monitoring** — Doctors access live dashboard from anywhere
-- **COVID-19 / Chronic Patients** — 24/7 continuous SpO₂ and temperature tracking
-- **Ambulance Monitoring** — Real-time vitals sent to receiving hospital via cloud
-- **Post-operative Care** — Automated alerts reduce nursing workload
-- **Reducing Hospital Visits** — AI early warning catches deterioration before it escalates
+Remote patient monitoring; chronic/COVID-19 SpO₂ & temperature tracking;
+ambulance/remote handoff; post-operative care; early-warning to reduce visits.
 
 ---
 
 ## License
 
-MIT License. See `LICENSE` for details.
+MIT. See `LICENSE` (if present) for details.

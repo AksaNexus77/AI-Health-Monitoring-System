@@ -1,19 +1,62 @@
-flask==3.0.3
-flask-socketio==5.3.6
-flask-cors==4.0.1
-python-socketio==5.11.2
-python-engineio==4.9.1
-xgboost==2.0.3
-numpy==1.26.4
+# ─────────────────────────────────────────────────────────────────────────────
+# AI-HMS dependencies
+#
+# Server/desktop (backend + docker) vs edge/Raspberry Pi (hardware drivers) are
+# separated with environment markers so `pip install -r requirements.txt` works
+# on the Pi (no Postgres/Redis/MQTT libs) and on the server (no Pi-only GPIO libs).
+# ─────────────────────────────────────────────────────────────────────────────
 
-paho-mqtt==1.6.1
-w1thermsensor==2.3.0; platform_machine=="armv7l"
-RPi.GPIO==0.7.1; platform_machine=="armv7l"
-smbus2==0.4.3; platform_machine=="armv7l"
-spidev==3.6; platform_machine=="armv7l"
-gunicorn==22.0.0
-eventlet==0.36.1
+# ── Core web framework ───────────────────────────────────────────────────────
+flask>=3.0,<4
+flask-cors>=4.0
+flask-socketio>=5.3
+python-socketio>=5.11
+python-engineio>=4.9
+flask-limiter>=3.5
+structlog>=24.1
+prometheus-flask-exporter>=0.23
+flask-smorest>=3.6
+marshmallow>=3.20
 
-# Streamlit dashboard (optional, `streamlit run app_streamlit.py`)
+# ── Database / cache / migrations ────────────────────────────────────────────
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.1
+redis>=5.0
+
+# ── Auth / validation ────────────────────────────────────────────────────────
+PyJWT>=2.8
+python-multipart>=0.0.9  # form uploads (if any)
+
+# ── ML / explainability ──────────────────────────────────────────────────────
+numpy>=1.26
+scikit-learn>=1.4
+xgboost>=2.0
+shap>=0.44
+joblib>=1.3
+
+# ── Cloud / HTTP ─────────────────────────────────────────────────────────────
+paho-mqtt>=1.6
+requests>=2.31
+
+# ── Production server ────────────────────────────────────────────────────────
+gunicorn>=22
+eventlet>=0.36
+
+# ── Dev / test ──────────────────────────────────────────────────────────────
+pytest>=8
+pytest-cov>=5
+ruff>=0.4
+mypy>=1.10
+
+# ── Streamlit viewer (optional: `streamlit run app_streamlit.py`) ─────────────
 streamlit>=1.36
 pandas>=2.0
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Raspberry Pi / edge hardware (Pi-only, guarded by platform marker)
+# ─────────────────────────────────────────────────────────────────────────────
+w1thermsensor>=2.3; platform_machine=="armv7l" or platform_machine=="armv6l" or platform_machine=="x86_64"
+RPi.GPIO>=0.7; platform_machine=="armv7l" or platform_machine=="armv6l"
+smbus2>=0.4; platform_machine=="armv7l" or platform_machine=="armv6l"
+spidev>=3.6; platform_machine=="armv7l" or platform_machine=="armv6l"
