@@ -70,10 +70,12 @@ ai-hms/
 │   ├── alembic/        # migrations (0001_initial)
 │   └── ...
 ├── frontend/           # SPA: index.html, styles.css, src/*.js
+├── app_streamlit.py    # read-only Streamlit viewer (http://localhost:8501)
 ├── tests/              # pytest suite (API, sensors, ML, alerts, cloud, coverage)
 ├── scripts/seed.py     # demo data
 ├── train_model.py      # training (synthetic/CSV/DB) + registration
-├── alembic.ini, wsgi.py, Dockerfile, docker-compose.yml, Makefile
+├── wsgi.py             # WSGI entrypoint (gunicorn/waitress)
+├── alembic.ini, Dockerfile, docker-compose.yml, Makefile
 ├── docs/               # ARCHITECTURE, API, DEPLOYMENT, SECURITY, ML_PIPELINE,
 │                       # HARDWARE, MIGRATION_SQLITE_TO_POSTGRES, TEST_PLAN
 ├── .github/workflows/ci.yml
@@ -120,9 +122,29 @@ alembic -c alembic.ini upgrade head
 python -m scripts.seed
 
 # run API + serve the SPA from the app
-python -m gunicorn -k gthread -w 1 -b 0.0.0.0:8000 wsgi:app
-# or dev: uvicorn wsgi:app --reload (if uvicorn installed)
+#   Note: gunicorn is Unix-only (fcntl). On Windows use waitress instead:
+#       waitress-serve --listen=0.0.0.0:8000 wsgi:app
+#   (or: python -c "from waitress import serve; from wsgi import app; serve(app, host='0.0.0.0', port=8000)")
+# Streamlit dashboard (read-only viewer): 
+#       streamlit run app_streamlit.py   # -> http://localhost:8501
 ```
+
+### Two dashboards (pick one)
+
+- **Interactive SPA (recommended):** Flask serves `frontend/` — login, patient
+  selector, live vitals cards, real-time ECG with lead-off, HR/SpO₂/temp trends,
+  alerts with ack/silence, SHAP explanations, sensor quality, CSV export, dark
+  medical theme.
+  - Local (backend on :8000): http://localhost:8000
+  - Docker: http://localhost:8080 (nginx) or :80
+  - Login: `admin@ai-hms.local` / `adminpass123` (from `scripts.seed`)
+- **Streamlit viewer (read-only):** `streamlit run app_streamlit.py`
+  - http://localhost:8501
+  - Reads the SQLite store directly (v2 schema, falls back to legacy); no login,
+    good for quick inspection/reading.
+
+Both read the same data (the backend writes `data/ai_hms.db`; the Streamlit app
+reads it directly). Streamlit needs `streamlit`+`pandas` installed.
 
 Raspberry Pi edge (legacy): set `HARDWARE_MODE=hardware`, a local SQLite
 `DATABASE_URL`, and optionally `CLOUD_ENABLED=true` to publish over MQTT. See
