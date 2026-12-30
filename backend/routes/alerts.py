@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 from typing import Any
 
 from flask import Blueprint, jsonify, request
@@ -107,39 +106,3 @@ def dismiss(alert_id: str):
     alert.resolved_at = utcnow()
     session.commit()
     return jsonify({"alert": _alert_out(alert)})
-
-
-@bp.route("/silence", methods=["POST"])
-def create_silence():
-    """Silence alerts for a patient/rule for a maintenance window."""
-    user = get_current_user()
-    if user is None:
-        return json_error("auth_required", "Authentication required.", 401)
-    data = request.get_json(silent=True) or {}
-    from ..app.models import SilenceWindow
-
-    starts = _parse_dt(data.get("starts_at")) or utcnow()
-    ends = _parse_dt(data.get("ends_at"))
-    if ends is None or ends <= starts:
-        return json_error("validation_error", "ends_at must be after starts_at.", 422)
-    window = SilenceWindow(
-        patient_id=data.get("patient_id"),
-        rule_id=data.get("rule_id"),
-        starts_at=starts,
-        ends_at=ends,
-        reason=data.get("reason", ""),
-        created_by=user["id"],
-    )
-    session = get_session()
-    session.add(window)
-    session.commit()
-    return jsonify({"silence_id": window.id, "starts_at": starts.isoformat() + "Z", "ends_at": ends.isoformat() + "Z"}), 201
-
-
-def _parse_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).replace(tzinfo=None)
-    except ValueError:
-        return None

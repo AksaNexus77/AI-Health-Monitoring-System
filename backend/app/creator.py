@@ -27,6 +27,7 @@ _BLUEPRINTS: dict[str, str] = {
     "sessions": "routes.sessions",
     "vitals": "routes.vitals",
     "alerts": "routes.alerts",
+    "alert_rules": "routes.alert_rules",
     "export": "routes.export",
     "model": "routes.model",
     "cloud": "routes.cloud",
