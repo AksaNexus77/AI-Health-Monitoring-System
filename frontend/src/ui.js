@@ -5,7 +5,7 @@
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-export function el(tag, attrs = {}, children = []) {
+export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") node.className = v;
@@ -13,7 +13,8 @@ export function el(tag, attrs = {}, children = []) {
     else if (k.startsWith("on")) node.addEventListener(k.slice(2).toLowerCase(), v);
     else if (v !== false && v != null) node.setAttribute(k, v);
   }
-  for (const c of Array.isArray(children) ? children : [children]) {
+  const flat = children.flat(Infinity);
+  for (const c of flat) {
     if (c == null) continue;
     node.append(c instanceof Node ? c : document.createTextNode(String(c)));
   }

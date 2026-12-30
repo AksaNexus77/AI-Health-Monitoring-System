@@ -31,7 +31,7 @@ from backend.ml.registry import create_model_version  # noqa: E402
 
 def ensure_user(email: str, password: str, role: str, name: str) -> None:
     if auth.get_user_by_email(email) is None:
-        auth.create_user(email, password, role, full_name=name)
+        auth.create_user(email, password, role, full_name=name, persist=True)
         print(f"created user {email} ({role})")
 
 
@@ -50,6 +50,68 @@ def ensure_rule(**kwargs) -> None:
         session.add(AlertRule(**kwargs))
         session.commit()
         print(f"created rule {kwargs.get('name')}")
+
+
+def _seed_readings() -> None:
+    """Insert a handful of demo vitals for P-001 if none exist."""
+    from backend.app.db import get_session
+    from backend.app.models import VitalsReading, utcnow
+    from backend.ml.explain import explain
+    from datetime import timedelta
+
+    session = get_session()
+    patient = session.query(Patient).filter_by(patient_code="P-001").first()
+    if patient is None:
+        return
+    existing = session.query(VitalsReading).filter_by(patient_id=patient.id).count()
+    if existing > 0:
+        print(f"  ({existing} readings already present for P-001)")
+        return
+    now = utcnow()
+    for i in range(12):
+        hr = 72 + (i % 5) - 2
+        spo2 = 98 - (i % 3)
+        fever = 36.8 if i < 10 else 38.6  # last couple show a fever
+        features = [float(hr), float(spo2), fever, 45.0, 16.0, 122.0, 80.0, 42.0, 94.0, 100.0 - spo2, abs(fever - 37.0), 2]
+        explanations = explain(features)
+        session.add(VitalsReading(
+            patient_id=patient.id, source="seed", timestamp=now - timedelta(minutes=12 - i),
+            heart_rate=float(hr), spo2=float(spo2), temperature=fever, hrv=45.0, respiration_rate=16.0,
+            systolic_bp=122.0, diastolic_bp=80.0, pulse_pressure=42.0, mean_arterial_pressure=94.0,
+            spo2_deficit=100.0 - spo2, temp_deviation=abs(fever - 37.0), hr_zone=2,
+            risk_level="warning" if i >= 10 else "normal",
+            risk_score=0.4 if i >= 10 else 0.05,
+            confidence=0.9,
+            quality={"overall_quality": 0.95, "simulation": 0.95},
+            explanations=explanations,
+        ))
+    session.commit()
+    print("seeded 12 readings for P-001")
+    _seed_demo_alert(patient)
+
+
+def _seed_demo_alert(patient) -> None:
+    """Insert a demo alert so the alerts panel is non-empty."""
+    from backend.app.db import get_session
+    from backend.app.models import Alert, utcnow
+
+    session = get_session()
+    if session.query(Alert).filter_by(patient_id=patient.id).first() is not None:
+        return
+    session.add(Alert(
+        patient_id=patient.id,
+        rule_id=None,
+        severity="warning",
+        title="Fever",
+        message="Temperature critically elevated: 38.6°C (warning range)",
+        metric="temperature",
+        value=38.6,
+        threshold=37.5,
+        fired_at=utcnow(),
+        metadata_={"source": "seed"},
+    ))
+    session.commit()
+    print("seeded 1 demo alert for P-001")
 
 
 def ensure_model(version: str = "v-seed-1") -> None:
@@ -81,6 +143,7 @@ def main() -> int:
 
     ensure_patient("P-001", "John Doe", age=45, gender="Male", diagnosis="Hypertension, Type-2 Diabetes",
                    physician="Dr. Sarah Chen", ward="Cardiology ICU – Room 4B")
+    _seed_readings()
 
     ensure_rule(name="Tachycardia", metric="heart_rate", operator=">", threshold=100,
               severity="warning", cooldown_seconds=60, channels=["websocket"], escalate_after_minutes=5)

@@ -218,6 +218,17 @@ async function loadPatientSelector() {
   }
 }
 
+function applyLiveVitals(payload) {
+  if (!payload) return;
+  renderVitals(payload);
+  if (payload.ecg_samples && state.ecg) {
+    const leadOff = detectLeadOff(payload.ecg_samples) || payload.lead_off === 1;
+    state.ecg.setLeadOff(leadOff);
+    if (!leadOff) state.ecg.push(payload.ecg_samples);
+  }
+  if (payload.explanations?.length) renderShap(payload.explanations);
+}
+
 async function loadPatientData() {
   if (!state.patientId) {
     renderEmptyVitals();
@@ -359,34 +370,60 @@ function startRealtime() {
   if (state.rt) {
     state.rt.disconnect();
   }
+  // Prefer a native WebSocket to the backend if it exposes one; otherwise use
+  // REST polling. The v2 API serves vitals/alerts over REST and does not mount
+  // Socket.IO by default, so we poll as the reliable realtime channel.
   const protocol = location.protocol === "https:" ? "wss" : "ws";
   const wsUrl = `${protocol}://${location.host}/socket.io`;
-  const client = new RealtimeClient(wsUrl, {
-    onConnected: () => setConnectionState("online"),
-    onDisconnected: () => setConnectionState("offline"),
-    onReconnecting: (delay) => setConnectionState("reconnecting", `${Math.round(delay / 1000)}s`),
-    onError: () => setConnectionState("offline"),
-    onVitals: (payload) => {
-      if (!state.patientId || payload.patient_id === state.patientId || payload.patient_id === null) {
-        renderVitals(payload);
-        if (payload.ecg_samples && state.ecg) {
-          const leadOff = detectLeadOff(payload.ecg_samples) || payload.lead_off === 1;
-          state.ecg.setLeadOff(leadOff);
-          if (!leadOff) state.ecg.push(payload.ecg_samples);
+  const useSocketIO = false; // backend v2 is REST-based; polling keeps it dependency-free
+
+  if (useSocketIO && typeof io !== "undefined") {
+    const client = new RealtimeClient(wsUrl, {
+      onConnected: () => setConnectionState("online"),
+      onDisconnected: () => setConnectionState("offline"),
+      onReconnecting: (delay) => setConnectionState("reconnecting", `${Math.round(delay / 1000)}s`),
+      onError: () => setConnectionState("offline"),
+      onVitals: (payload) => {
+        if (payload.patient_id && payload.patient_id !== state.patientId) return;
+        applyLiveVitals(payload);
+        loadHistory();
+      },
+      onAlert: (alert) => addAlertToPanel(alert),
+      onHistory: (data) => {
+        if (data.records) {
+          state.history = data.records.slice().reverse();
+          renderCharts();
         }
-      }
-      loadHistory();
-    },
-    onAlert: (alert) => addAlertToPanel(alert),
-    onHistory: (data) => {
-      if (data.records) {
-        state.history = data.records.reverse();
-        renderCharts();
-      }
-    },
-  });
-  state.rt = client;
-  client.connect();
+      },
+    });
+    state.rt = client;
+    client.connect();
+    return;
+  }
+
+  // REST polling fallback (realtime-ish, no extra infra).
+  setConnectionState("online", "live (polling)");
+  let pollCount = 0;
+  let stopped = false;
+  let timer = null;
+
+  async function poll() {
+    if (stopped || !state.patientId) return;
+    try {
+      const latest = await api.latestVitals(state.patientId);
+      applyLiveVitals(latest);
+      if (pollCount % 4 === 0) loadHistory();
+      pollCount += 1;
+      setConnectionState("online", "live (polling)");
+    } catch (e) {
+      if (e && e.status === 401) return;
+      setConnectionState("offline");
+    }
+  }
+
+  timer = setInterval(poll, 4000);
+  poll();
+  state.rt = { stop: () => { stopped = true; if (timer) clearInterval(timer); } };
 }
 
 function initECG() {

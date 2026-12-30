@@ -136,14 +136,68 @@ def create_user(
     role: str,
     full_name: str = "",
     is_superuser: bool = False,
+    persist: bool = False,
 ) -> dict[str, Any]:
-    """Public helper used by the seed script and tests."""
-    return _register_user(email, password, role, full_name, is_superuser)
+    """Create a user (in-memory; optionally persisted to the DB)."""
+    user = _register_user(email, password, role, full_name, is_superuser)
+    if persist:
+        _persist_user_to_db(user)
+    return user
+
+
+def _persist_user_to_db(user: dict[str, Any]) -> None:
+    try:
+        from .db import get_session
+        from .models import User
+
+        session = get_session()
+        if session.query(User).filter(User.email == user["email"]).first() is None:
+            session.add(User(
+                id=user["id"],
+                email=user["email"],
+                username=user["username"],
+                password_hash=user["password_hash"],
+                role=user["role"],
+                full_name=user.get("full_name", ""),
+                is_active=bool(user["is_active"]),
+                is_superuser=bool(user["is_superuser"]),
+            ))
+            session.commit()
+    except Exception as exc:  # pragma: no cover - DB optional
+        logger.warning("Failed to persist user %s: %s", user.get("email"), exc)
 
 
 def get_user_by_email(email: str) -> dict[str, Any] | None:
     with _store_lock:
-        return _users.get((email or "").lower())
+        user = _users.get((email or "").lower())
+    if user is not None:
+        return user
+    # Fallback: DB-backed users (persisted via scripts.seed or user creation).
+    return _get_user_from_db(email)
+
+
+def _get_user_from_db(email: str) -> dict[str, Any] | None:
+    try:
+        from .db import get_session
+        from .models import User
+
+        session = get_session()
+        row = session.query(User).filter(User.email == (email or "").lower()).first()
+        if row is None:
+            return None
+        return {
+            "id": row.id,
+            "email": row.email,
+            "username": row.username,
+            "password_hash": row.password_hash,
+            "role": row.role,
+            "full_name": row.full_name,
+            "is_active": bool(row.is_active),
+            "is_superuser": bool(row.is_superuser),
+        }
+    except Exception as exc:  # pragma: no cover - DB optional
+        logger.debug("DB user lookup failed: %s", exc)
+        return None
 
 
 def get_user_by_id(user_id: str) -> dict[str, Any] | None:
@@ -151,7 +205,31 @@ def get_user_by_id(user_id: str) -> dict[str, Any] | None:
         for u in _users.values():
             if u["id"] == user_id:
                 return u
-    return None
+    return _get_user_from_db_id(user_id)
+
+
+def _get_user_from_db_id(user_id: str) -> dict[str, Any] | None:
+    try:
+        from .db import get_session
+        from .models import User
+
+        session = get_session()
+        row = session.get(User, user_id)
+        if row is None:
+            return None
+        return {
+            "id": row.id,
+            "email": row.email,
+            "username": row.username,
+            "password_hash": row.password_hash,
+            "role": row.role,
+            "full_name": row.full_name,
+            "is_active": bool(row.is_active),
+            "is_superuser": bool(row.is_superuser),
+        }
+    except Exception as exc:  # pragma: no cover - DB optional
+        logger.debug("DB user lookup (id) failed: %s", exc)
+        return None
 
 
 def authenticate(email: str, password: str) -> dict[str, Any] | None:

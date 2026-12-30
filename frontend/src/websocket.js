@@ -109,5 +109,3 @@ export class RealtimeClient {
     this.socket = null;
   }
 }
-
-export { RealtimeClient };

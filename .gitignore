@@ -39,3 +39,8 @@ streamlit.err
 .coverage.*
 htmlcov/
 coverage.xml
+
+# Runtime logs / screenshots
+server.log
+server.pid
+screenshots/
