@@ -33,3 +33,9 @@ Thumbs.db
 # Streamlit runtime logs
 streamlit.log
 streamlit.err
+
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
