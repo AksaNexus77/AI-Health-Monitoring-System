@@ -1,28 +1,36 @@
-FROM python:3.11-slim
+# syntax=docker/dockerfile:1
+# AI-HMS backend image (runs with Postgres/Redis in the compose network).
+FROM python:3.13-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    APP_ENV=production
 
 WORKDIR /app
 
-# Install system deps
+# OS deps for psycopg/redis builds (psycopg has manylinux wheels; slim image is fine).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl gcc g++ \
+        build-essential libpq-dev curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy backend
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Dependencies first for layer caching.
+COPY requirements.txt ./
+RUN pip install --upgrade pip && pip install -r requirements.txt
 
-COPY . .
+# Application code.
+COPY backend ./backend
+COPY alembic.ini ./alembic.ini
+COPY backend/alembic ./backend/alembic
+COPY wsgi.py ./wsgi.py
+COPY .env.example ./.env.example
 
-# Copy frontend
-COPY ../frontend /app/frontend
+# Non-root runtime user.
+RUN useradd -m appuser && chown -R appuser:appuser /app
+USER appuser
 
-# Create directories
-RUN mkdir -p data models logs
+EXPOSE 8000
 
-# Train model on build
-RUN python3 train_model.py --n-samples 5000 || echo "Training skipped (deps not fully available)"
-
-EXPOSE 5000
-
-CMD ["gunicorn", "--worker-class", "eventlet", "-w", "1", \
-     "--bind", "0.0.0.0:5000", "--timeout", "120", "app:app"]
+# Default to gunicorn with the app factory. Use 1 worker per container and scale
+# horizontally via compose replicas (stateless app + shared Postgres/Redis).
+CMD ["sh", "-c", "alembic -c alembic.ini upgrade head && gunicorn -k gthread -w 1 -b 0.0.0.0:8000 --threads 8 wsgi:app"]
