@@ -108,6 +108,35 @@ def _register_blueprints(app: Flask) -> None:
                 )
 
 
+def _register_frontend(app: Flask) -> None:
+    """Serve the vanilla-JS SPA from the repo's frontend/ directory."""
+    import os
+    from pathlib import Path
+
+    from flask import send_from_directory
+
+    candidates = [
+        Path(os.environ["FRONTEND_DIR"]) if os.environ.get("FRONTEND_DIR") else None,
+        Path(__file__).resolve().parents[3] / "frontend",
+        Path(__file__).resolve().parents[2] / "frontend",
+    ]
+    root = next((p for p in candidates if p and (p / "index.html").exists()), None)
+    if root is None:  # pragma: no cover
+        return
+
+    @app.get("/")
+    def _spa_index():
+        return send_from_directory(root, "index.html")
+
+    @app.get("/styles.css")
+    def _spa_css():
+        return send_from_directory(root, "styles.css")
+
+    @app.get("/src/<path:path>")
+    def _spa_assets(path: str):
+        return send_from_directory(root / "src", path)
+
+
 def _register_health(app: Flask) -> None:
     @app.get("/health")
     def health():
@@ -214,6 +243,7 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     security.init_app(app)
 
     _register_blueprints(app)
+    _register_frontend(app)
     _register_health(app)
     _register_metrics(app)
     _register_docs(app)

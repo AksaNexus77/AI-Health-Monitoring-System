@@ -1,0 +1,259 @@
+/* AI-HMS dark medical theme — responsive, WCAG AA conscious.
+   High-contrast text, focus-visible rings, reduced-motion support. */
+
+:root {
+  --bg: #0b1220;
+  --panel: #111c2e;
+  --panel-2: #16233a;
+  --text: #e6eefc;
+  --muted: #9fb0c7;
+  --border: #223049;
+  --accent: #38bdf8;
+  --normal: #22c55e;
+  --warning: #f59e0b;
+  --critical: #ef4444;
+  --focus: #f59e0b;
+  --radius: 12px;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+body { min-height: 100vh; }
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--panel);
+  color: var(--text);
+  padding: 0.75rem 1rem;
+  z-index: 1000;
+}
+.skip-link:focus { left: 1rem; top: 1rem; }
+
+.boot-screen, .login-center {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  color: var(--muted);
+}
+
+/* ── Login ─────────────────────────────────────────────────────────────── */
+.login-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 2rem;
+  width: min(420px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.login-title { margin: 0 0 0.25rem; font-size: 1.8rem; }
+.login-sub { margin: 0 0 1rem; color: var(--muted); }
+.login-card label { font-weight: 600; margin-top: 0.5rem; }
+.login-card input {
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 1rem;
+}
+.login-card button { margin-top: 1rem; }
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+.btn {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 0.55rem 0.9rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.95rem;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.btn:hover { background: #1d2c46; }
+.btn.primary { background: var(--accent); color: #06121f; border-color: var(--accent); font-weight: 700; }
+.btn.small { padding: 0.35rem 0.6rem; font-size: 0.85rem; }
+.btn.ghost { background: transparent; }
+
+/* ── Top bar / controls ────────────────────────────────────────────────── */
+.dashboard-wrap { display: flex; flex-direction: column; min-height: 100vh; }
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.25rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.brand { font-weight: 800; font-size: 1.2rem; }
+.topbar-right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.conn-state { font-size: 0.9rem; color: var(--muted); }
+.patient-label { color: var(--muted); }
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1.25rem;
+}
+.controls label { font-weight: 600; }
+.controls select, .controls input {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.95rem;
+}
+.range-picker { margin-left: auto; }
+
+.dashboard { padding: 1rem 1.25rem 2rem; display: flex; flex-direction: column; gap: 1rem; max-width: 1500px; margin: 0 auto; width: 100%; }
+
+/* ── Vitals grid ───────────────────────────────────────────────────────── */
+.vitals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.9rem;
+}
+.vital-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  box-shadow: var(--shadow);
+}
+.vital-label { color: var(--muted); font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.vital-value { display: flex; align-items: baseline; gap: 0.4rem; margin: 0.35rem 0; }
+.vital-value #vital-heart_rate, .vital-value > span:first-child { font-size: 1.9rem; font-weight: 800; }
+.vital-unit { color: var(--muted); }
+.vital-meta { color: var(--muted); font-size: 0.8rem; }
+
+.quality-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6rem 1rem;
+  color: var(--muted);
+}
+#sensor-quality { font-weight: 700; color: var(--muted); }
+
+/* ── Panels / charts ───────────────────────────────────────────────────── */
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 1rem;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  box-shadow: var(--shadow);
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+  flex-wrap: wrap;
+}
+.panel-header h2 { margin: 0; font-size: 1.1rem; }
+.panel-actions { display: flex; gap: 0.5rem; }
+.chart-wrap { position: relative; height: 260px; }
+.ecg-canvas { width: 100%; height: 260px; display: block; }
+
+/* ── SHAP list ─────────────────────────────────────────────────────────── */
+.shap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.shap-list li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+}
+.shap-feature { font-weight: 700; min-width: 160px; }
+.shap-value, .shap-contrib { color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* ── Alerts ────────────────────────────────────────────────────────────── */
+.alert-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.alert-card {
+  border: 1px solid var(--border);
+  border-left: 6px solid var(--muted);
+  background: var(--panel-2);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+}
+.alert-card[data-severity="warning"] { border-left-color: var(--warning); }
+.alert-card[data-severity="critical"] { border-left-color: var(--critical); }
+.alert-header { display: flex; align-items: center; gap: 0.6rem; }
+.alert-meta { color: var(--muted); font-size: 0.85rem; display: flex; gap: 0.4rem; }
+.alert-message { margin: 0.4rem 0; }
+.alert-actions { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+.badge { padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.72rem; font-weight: 800; }
+.empty { color: var(--muted); padding: 1rem 0; text-align: center; }
+
+/* ── Toasts ────────────────────────────────────────────────────────────── */
+.toast-container { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 1100; }
+.toast {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 6px solid var(--accent);
+  border-radius: 10px;
+  padding: 0.7rem 1rem;
+  max-width: 360px;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.toast.critical { border-left-color: var(--critical); }
+.toast.warning { border-left-color: var(--warning); }
+.toast.success { border-left-color: var(--normal); }
+.toast-icon { margin-right: 0.5rem; }
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .controls { flex-direction: column; align-items: stretch; }
+  .range-picker { margin-left: 0; }
+  .topbar { flex-direction: column; align-items: flex-start; }
+  .vital-value > span:first-child { font-size: 1.5rem; }
+}
+
+/* ── Reduced motion ────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* WCAG AA: ensure text contrast; muted color is intentionally darkened for
+   non-essential text while essential values use --text. */

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="AI-HMS AI Health Monitoring System — real-time patient vitals dashboard" />
+  <title>AI-HMS · Health Monitoring</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js" defer></script>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+  <div id="app" class="app" aria-live="polite">
+    <div class="boot-screen">Loading AI-HMS…</div>
+  </div>
+  <noscript>This dashboard requires JavaScript.</noscript>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>
