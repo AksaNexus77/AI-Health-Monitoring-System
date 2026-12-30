@@ -1,64 +1,107 @@
 """
 AI-HMS Streamlit dashboard
 
-Read-only view of the Flask backend's SQLite store (data/vitals.db).
-No backend required: the Flask app writes every reading, and this app
-streams them as they arrive.
+Read-only view of the Flask backend's SQLite store. Points at the v2 schema
+(`data/ai_hms.db` -> `vitals_readings`) with an automatic fallback to the legacy
+`data/vitals.db` (`vitals` table) so it works with either deployment.
+
+Run:  streamlit run app_streamlit.py
 """
 
+import contextlib
 import os
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 import streamlit as st
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "vitals.db")
+BASE = os.path.dirname(os.path.abspath(__file__))
+
+# Candidates: (path, table, is_v2_schema)
+DB_CANDIDATES = [
+    (os.path.join(BASE, "data", "ai_hms.db"), "vitals_readings", True),
+    (os.path.join(BASE, "data", "vitals.db"), "vitals", False),
+]
 
 st.set_page_config(page_title="AI-HMS · Streamlit Dashboard", page_icon="🩺", layout="wide")
 
 
+def _detect_source():
+    for path, table, is_v2 in DB_CANDIDATES:
+        if not os.path.exists(path):
+            continue
+        try:
+            conn = sqlite3.connect(path)
+            has = conn.execute(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone()[0]
+            conn.close()
+            if has:
+                return path, table, is_v2
+        except Exception:
+            continue
+    return None, None, False
+
+
+def _connect(path):
+    return sqlite3.connect(path)
+
+
 @st.cache_data(ttl=5)
-def load_recent(hours: int = 1, limit: int = 200) -> pd.DataFrame:
-    if not os.path.exists(DB_PATH):
-        return pd.DataFrame()
-    conn = sqlite3.connect(DB_PATH)
+def load_recent(hours: int = 24, limit: int = 500) -> tuple[pd.DataFrame, dict]:
+    path, table, is_v2 = _detect_source()
+    if path is None:
+        return pd.DataFrame(), {}
+    since = (datetime.now(UTC) - timedelta(hours=hours)).replace(tzinfo=None)
+    since_str = since.strftime("%Y-%m-%d %H:%M:%S")
     try:
-        since = (datetime.utcnow() - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.%f")
-        rows = conn.execute(
-            """
-            SELECT timestamp, patient_id, heart_rate, spo2, temperature,
-                   sys_bp, dia_bp, respiration, risk_level, risk_score, hrv
-            FROM vitals
-            WHERE timestamp >= ?
-            ORDER BY timestamp DESC
-            LIMIT ?
-            """,
-            (since, limit),
-        ).fetchall()
-        cols = ["timestamp", "patient_id", "heart_rate", "spo2", "temperature",
-                "sys_bp", "dia_bp", "respiration", "risk_level", "risk_score", "hrv"]
-        df = pd.DataFrame(rows, columns=cols)
-    finally:
+        conn = _connect(path)
+        if is_v2:
+            # v2 schema
+            rows = conn.execute(
+                f"""
+                SELECT timestamp, patient_id, heart_rate, spo2, temperature,
+                       systolic_bp, diastolic_bp, respiration_rate, risk_level, risk_score, hrv,
+                       confidence, model_version
+                FROM {table}
+                WHERE timestamp >= ?
+                ORDER BY timestamp DESC
+                LIMIT ?
+                """,
+                (since_str, limit),
+            ).fetchall()
+            cols = ["timestamp", "patient_id", "heart_rate", "spo2", "temperature",
+                    "sys_bp", "dia_bp", "respiration", "risk_level", "risk_score", "hrv",
+                    "confidence", "model_version"]
+        else:
+            # legacy schema
+            rows = conn.execute(
+                f"""
+                SELECT timestamp, patient_id, heart_rate, spo2, temperature,
+                       sys_bp, dia_bp, respiration, risk_level, risk_score, hrv
+                FROM {table}
+                WHERE timestamp >= ?
+                ORDER BY timestamp DESC
+                LIMIT ?
+                """,
+                (since_str, limit),
+            ).fetchall()
+            cols = ["timestamp", "patient_id", "heart_rate", "spo2", "temperature",
+                    "sys_bp", "dia_bp", "respiration", "risk_level", "risk_score", "hrv"]
         conn.close()
+    except Exception as exc:
+        return pd.DataFrame(), {"error": str(exc)}
+
+    df = pd.DataFrame(rows, columns=cols)
     if not df.empty:
         df["timestamp"] = pd.to_datetime(df["timestamp"])
         df = df.sort_values("timestamp").reset_index(drop=True)
-    return df
+    meta = {"source": path, "table": table, "rows": len(df)}
+    return df, meta
 
 
-def load_patient() -> dict:
-    if not os.path.exists(DB_PATH):
-        return {}
-    conn = sqlite3.connect(DB_PATH)
-    try:
-        rows = conn.execute("SELECT key, value FROM patient_info").fetchall()
-    finally:
-        conn.close()
-    return dict(rows)
-
-
-def risk_color(level: str) -> str:
+def _risk_color(level: str) -> str:
     return {"critical": "#ef4444", "warning": "#f59e0b"}.get(level, "#22c55e")
 
 
@@ -66,22 +109,27 @@ def main():
     st.title("🩺 AI-HMS · Streamlit Dashboard")
     st.caption("Live vitals, ML risk classification and trends from the local sensor pipeline.")
 
-    if not os.path.exists(DB_PATH):
-        st.error(
-            f"No database found at `{DB_PATH}`. Start the Flask backend (`python app.py`) "
-            "so it writes vitals, then reload this page."
-        )
+    path, table, is_v2 = _detect_source()
+    if path is None:
+        st.error("No database found. Expected `data/ai_hms.db` (v2) or `data/vitals.db` (legacy).")
         return
 
-    patient = load_patient()
-    hours = st.sidebar.slider("Lookback (hours)", 1, 24, 1)
-    limit = st.sidebar.slider("Max rows", 50, 2000, 300, step=50)
-    refresh = st.sidebar.checkbox("Auto-refresh every 5s", value=True)
+    with st.sidebar:
+        st.header("Settings")
+        hours = st.slider("Lookback (hours)", 1, 72, 24)
+        limit = st.slider("Max rows", 50, 2000, 300, step=50)
+        # Auto-refresh is handled by the 5s cache TTL in load_recent().
 
-    df = load_recent(hours=hours, limit=limit)
+    df, meta = load_recent(hours=hours, limit=limit)
+
+    st.caption(f"Source: `{os.path.basename(meta.get('source', ''))}` · table `{meta.get('table', '?')}` · rows: {meta.get('rows', 0)}")
+
+    if "error" in meta:
+        st.error(f"Failed to read database: {meta['error']}")
+        return
 
     if df.empty:
-        st.warning("No readings yet in the selected window. Start monitoring in the Flask backend.")
+        st.warning("No readings in the selected window. Start monitoring in the Flask backend.")
         return
 
     latest = df.iloc[-1]
@@ -94,26 +142,33 @@ def main():
 
     risk = str(latest.risk_level)
     st.markdown(
-        f"**Risk:** `{risk.upper()}`  ·  score `{float(latest.risk_score):.3f}`  "
-        f"·  patient `{latest.patient_id}`  ·  {latest.timestamp:%H:%M:%S}"
+        f"**Risk:** `{risk.upper()}`  ·  score `{float(latest.risk_score):.3f}`  ·  "
+        f"patient `{latest.patient_id}`  ·  {latest.timestamp:%H:%M:%S}"
     )
 
+    # Single-patient history for trends
     left, right = st.columns(2)
     with left:
         st.subheader("Trend · Heart rate / SpO₂")
-        st.line_chart(df.set_index("timestamp")[["heart_rate", "spo2"]])
+        try:
+            st.line_chart(df.set_index("timestamp")[["heart_rate", "spo2"]])
+        except Exception:
+            st.dataframe(df.tail(50))
     with right:
         st.subheader("Trend · Temperature / Systolic BP")
-        st.line_chart(df.set_index("timestamp")[["temperature", "sys_bp"]])
+        try:
+            st.line_chart(df.set_index("timestamp")[["temperature", "sys_bp"]])
+        except Exception:
+            st.dataframe(df.tail(50))
 
-    st.subheader("Risk levels over time")
-    st.bar_chart(df.set_index("timestamp")["risk_score"])
+    st.subheader("Risk score over time")
+    with contextlib.suppress(Exception):
+        st.line_chart(df.set_index("timestamp")["risk_score"])
 
     with st.expander("Recent readings", expanded=False):
-        st.dataframe(df, use_container_width=True)
+        st.dataframe(df, width="stretch")
 
-    st.caption(f"Patient: {patient.get('name', '—')} · {patient.get('age', '—')} · "
-               f"{patient.get('physician', '—')} · {patient.get('ward', '—')}")
+    st.caption(f"Patient: {latest.patient_id}")
 
 
 if __name__ == "__main__":

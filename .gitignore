@@ -44,3 +44,4 @@ coverage.xml
 server.log
 server.pid
 screenshots/
+streamlit.pid
